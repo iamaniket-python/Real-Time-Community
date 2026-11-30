@@ -10,7 +10,7 @@ import {
 } from '../utils/tokens.js';
 
 // Only return safe fields, never password_hash
-const publicUser = (u) => ({
+export const publicUser = (u) => ({
   id: u.id,
   name: u.name,
   email: u.email,
@@ -23,7 +23,7 @@ const publicUser = (u) => ({
 // doesn't reveal which emails are registered
 const DUMMY_HASH = bcrypt.hashSync('dummy-password', 12);
 
-async function issueTokens(client, user, userAgent) {
+export async function issueTokens(client, user, userAgent) {
   const refreshToken = signRefreshToken(user.id);
   await client.query(
     `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, user_agent)
@@ -33,30 +33,41 @@ async function issueTokens(client, user, userAgent) {
   return { accessToken: signAccessToken(user), refreshToken };
 }
 
+// Transaction ke andar user + role profile banata hai
+export async function createUserTx(c, { name, email, phone, hash, role, phoneVerified = false }) {
+  const emailExists = await c.query('SELECT 1 FROM users WHERE lower(email) = $1', [email]);
+  if (emailExists.rowCount) throw conflict('EMAIL_TAKEN', 'Email is already registered');
+
+  if (phone) {
+    const phoneExists = await c.query('SELECT 1 FROM users WHERE phone = $1', [phone]);
+    if (phoneExists.rowCount) throw conflict('PHONE_TAKEN', 'Phone number is already registered');
+  }
+
+  const { rows } = await c.query(
+    `INSERT INTO users (name, email, phone, password_hash, role, phone_verified)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [name, email, phone ?? null, hash, role, phoneVerified],
+  );
+  const user = rows[0];
+
+  // Helpers, sellers and delivery partners get an (unverified) profile immediately
+  if (role === 'HELPER') {
+    await c.query('INSERT INTO helper_profiles (user_id) VALUES ($1)', [user.id]);
+  }
+  if (role === 'SELLER') {
+    await c.query('INSERT INTO seller_profiles (user_id) VALUES ($1)', [user.id]);
+  }
+  if (role === 'DELIVERY') {
+    await c.query('INSERT INTO delivery_partners (user_id) VALUES ($1)', [user.id]);
+  }
+  return user;
+}
+
 export async function register({ name, email, phone, password, role }, userAgent) {
   const hash = await bcrypt.hash(password, 12);
 
   return withTransaction(async (c) => {
-    const exists = await c.query('SELECT 1 FROM users WHERE lower(email) = $1', [email]);
-    if (exists.rowCount) throw conflict('EMAIL_TAKEN', 'Email is already registered');
-
-    const { rows } = await c.query(
-      `INSERT INTO users (name, email, phone, password_hash, role)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [name, email, phone ?? null, hash, role],
-    );
-    const user = rows[0];
-
-    // Helpers, sellers and delivery partners get an (unverified) profile immediately
-    if (role === 'HELPER') {
-      await c.query('INSERT INTO helper_profiles (user_id) VALUES ($1)', [user.id]);
-    }
-    if (role === 'SELLER') {
-      await c.query('INSERT INTO seller_profiles (user_id) VALUES ($1)', [user.id]);
-    }
-    if (role === 'DELIVERY') {
-      await c.query('INSERT INTO delivery_partners (user_id) VALUES ($1)', [user.id]);
-    }
+    const user = await createUserTx(c, { name, email, phone, hash, role });
     return { user: publicUser(user), ...(await issueTokens(c, user, userAgent)) };
   });
 }
