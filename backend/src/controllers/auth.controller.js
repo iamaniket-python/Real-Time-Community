@@ -1,4 +1,5 @@
 import * as auth from '../services/auth.service.js';
+import * as otp from '../services/otp.service.js';
 import { env, isProd } from '../config/env.js';
 
 const COOKIE = 'refreshToken';
@@ -36,3 +37,25 @@ export const logout = async (req, res) => {
 
 export const me = async (req, res) =>
   res.json({ success: true, data: { user: await auth.me(req.user.id) } });
+
+// ---------- OTP (mobile) ----------
+
+export const signupSendOtp = async (req, res) => {
+  await otp.sendSignupOtp(req.body);
+  res.json({ success: true, data: null, message: 'OTP sent to your mobile number' });
+};
+
+export const signupVerifyOtp = async (req, res) =>
+  send(res, 201, await otp.verifySignupOtp(req.body, userAgent(req)));
+
+export const loginSendOtp = async (req, res) => {
+  await otp.sendLoginOtp(req.body);
+  res.json({
+    success: true,
+    data: null,
+    message: 'If this number is registered, an OTP has been sent',
+  });
+};
+
+export const loginVerifyOtp = async (req, res) =>
+  send(res, 200, await otp.verifyLoginOtp(req.body, userAgent(req)));
