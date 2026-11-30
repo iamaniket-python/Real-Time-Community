@@ -5,6 +5,11 @@ import { validate } from '../middleware/validate.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { makeLimiter } from '../middleware/rateLimit.js';
 import { registerSchema, loginSchema } from '../validators/auth.validator.js';
+import {
+  signupSendOtpSchema,
+  loginSendOtpSchema,
+  verifyOtpSchema,
+} from '../validators/otp.validator.js';
 import { deleteAccountSchema } from '../validators/account.validator.js';
 import { env } from '../config/env.js';
 
@@ -16,6 +21,18 @@ const authLimiter = makeLimiter({
   message: {
     success: false,
     message: 'Too many attempts, try again later',
+    errorCode: 'RATE_LIMITED',
+  },
+});
+
+// OTP bhejne par alag limit (SMS spam rokne ke liye): 10 per 15 minutes per IP
+const otpSendLimiter = makeLimiter({
+  prefix: 'otp-send',
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  message: {
+    success: false,
+    message: 'Too many OTP requests, try again later',
     errorCode: 'RATE_LIMITED',
   },
 });
@@ -33,8 +50,19 @@ const deleteLimiter = makeLimiter({
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
 const router = Router();
+
+// Password signup/login (purane routes)
 router.post('/register', authLimiter, validate(registerSchema), wrap(c.register));
 router.post('/login', authLimiter, validate(loginSchema), wrap(c.login));
+
+// OTP signup
+router.post('/signup/send-otp', otpSendLimiter, validate(signupSendOtpSchema), wrap(c.signupSendOtp));
+router.post('/signup/verify-otp', authLimiter, validate(verifyOtpSchema), wrap(c.signupVerifyOtp));
+
+// OTP login
+router.post('/login/send-otp', otpSendLimiter, validate(loginSendOtpSchema), wrap(c.loginSendOtp));
+router.post('/login/verify-otp', authLimiter, validate(verifyOtpSchema), wrap(c.loginVerifyOtp));
+
 router.post('/refresh', authLimiter, wrap(c.refresh));
 router.post('/logout', wrap(c.logout));
 router.get('/me', authenticate, wrap(c.me));
