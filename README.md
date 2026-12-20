@@ -582,9 +582,6 @@ The core flow (requests, matching, chat, ratings, admin tools) has been tested. 
 
 ------------------------------------------------------------------------
 
-## 👨‍💻 Author
-
-Aniket Shrivastava
 
 Built with ❤️ using the PERN stack.
 
@@ -593,3 +590,6 @@ Built with ❤️ using the PERN stack.
 ## 📄 License
 
 This project is licensed under the MIT License.
+
+
+Aniket Shrivastava
